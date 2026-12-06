@@ -11,31 +11,6 @@ export class ObduSettingTab extends PluginSettingTab {
 		this.plugin = plugin;
 	}
 
-	getSettingDefinitions(): Array<{
-		id: keyof ObduPlugin["settings"];
-		name: string;
-		description: string;
-	}> {
-		const s = i18n();
-		return [
-			{
-				id: "defaultSizeMode",
-				name: s.settingSizeModeName,
-				description: s.settingSizeModeDesc,
-			},
-			{
-				id: "defaultShowHidden",
-				name: s.settingShowHiddenName,
-				description: s.settingShowHiddenDesc,
-			},
-			{
-				id: "defaultBarStyle",
-				name: s.settingBarStyleName,
-				description: s.settingBarStyleDesc,
-			},
-		];
-	}
-
 	display(): void {
 		const { containerEl } = this;
 		containerEl.empty();

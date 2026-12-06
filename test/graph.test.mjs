@@ -18,7 +18,47 @@ async function loadTsModule(entryPoint) {
 						namespace: "obsidian-stub",
 					}));
 					build.onLoad({ filter: /.*/, namespace: "obsidian-stub" }, () => ({
-						contents: "export function getLanguage() { return 'en'; }",
+						contents: `
+							export function getLanguage() { return 'en'; }
+							const recordedSettings = (globalThis.__obduTestRecordedSettings ??= []);
+							export class PluginSettingTab {
+								constructor(app, plugin) {
+									this.app = app;
+									this.plugin = plugin;
+									this.containerEl = { empty() { recordedSettings.length = 0; } };
+								}
+							}
+							export class Setting {
+								constructor(containerEl) {
+									this.containerEl = containerEl;
+									this.record = { name: "", desc: "", dropdowns: [], toggles: [] };
+									recordedSettings.push(this.record);
+								}
+								setName(name) { this.record.name = name; return this; }
+								setDesc(desc) { this.record.desc = desc; return this; }
+								addDropdown(cb) {
+									const ddRecord = { options: [], value: undefined, onChange: null };
+									const dd = {
+										addOption(value, label) { ddRecord.options.push({ value, label }); return dd; },
+										setValue(value) { ddRecord.value = value; return dd; },
+										onChange(fn) { ddRecord.onChange = fn; return dd; },
+									};
+									cb(dd);
+									this.record.dropdowns.push(ddRecord);
+									return this;
+								}
+								addToggle(cb) {
+									const tgRecord = { value: undefined, onChange: null };
+									const tg = {
+										setValue(value) { tgRecord.value = value; return tg; },
+										onChange(fn) { tgRecord.onChange = fn; return tg; },
+									};
+									cb(tg);
+									this.record.toggles.push(tgRecord);
+									return this;
+								}
+							}
+						`,
 						loader: "js",
 					}));
 				},
@@ -36,6 +76,7 @@ const { buildVaultGraph, getNodeFlag, getNodeBadge, recomputeDisplaySizes } =
 	await loadTsModule("src/graph.ts");
 const { isSafeVaultTarget, buildDeletePlan, ObduTrashService } =
 	await loadTsModule("src/trash.ts");
+const { ObduSettingTab } = await loadTsModule("src/settings.ts");
 
 test("parseNoteContent masks fenced code blocks and detects frontmatter tasks", () => {
 	const setupDoc = [
@@ -389,4 +430,57 @@ test("Smart Delete enforces path boundaries, cascades exclusive attachments to .
 	// Empty Attachments/TargetNote cleaned up, root Attachments preserved!
 	assert.equal(dirs.has("Attachments/TargetNote"), false);
 	assert.equal(dirs.has("Attachments"), true);
+});
+
+test("ObduSettingTab relies on display() without overriding getSettingDefinitions()", async () => {
+	assert.equal(
+		Object.prototype.hasOwnProperty.call(
+			ObduSettingTab.prototype,
+			"getSettingDefinitions"
+		),
+		false
+	);
+
+	let saveCalls = 0;
+	const plugin = {
+		settings: {
+			defaultSizeMode: "physical",
+			defaultShowHidden: true,
+			defaultBarStyle: "both",
+		},
+		async saveSettings() {
+			saveCalls += 1;
+		},
+	};
+
+	const tab = new ObduSettingTab({}, plugin);
+	tab.display();
+
+	const settings = globalThis.__obduTestRecordedSettings;
+	assert.equal(settings.length, 3);
+
+	assert.equal(settings[0].dropdowns.length, 1);
+	assert.deepEqual(
+		settings[0].dropdowns[0].options.map((o) => o.value),
+		["physical", "logical"]
+	);
+	assert.equal(settings[0].dropdowns[0].value, "physical");
+	await settings[0].dropdowns[0].onChange("logical");
+	assert.equal(plugin.settings.defaultSizeMode, "logical");
+
+	assert.equal(settings[1].toggles.length, 1);
+	assert.equal(settings[1].toggles[0].value, true);
+	await settings[1].toggles[0].onChange(false);
+	assert.equal(plugin.settings.defaultShowHidden, false);
+
+	assert.equal(settings[2].dropdowns.length, 1);
+	assert.deepEqual(
+		settings[2].dropdowns[0].options.map((o) => o.value),
+		["both", "bar", "percent", "none"]
+	);
+	assert.equal(settings[2].dropdowns[0].value, "both");
+	await settings[2].dropdowns[0].onChange("percent");
+	assert.equal(plugin.settings.defaultBarStyle, "percent");
+
+	assert.equal(saveCalls, 3);
 });
